@@ -1,0 +1,10 @@
+out/
+*.class
+
+output/
+test-output/
+
+.DS_Store
+.vscode/
+*.iml
+.idea/
