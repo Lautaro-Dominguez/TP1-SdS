@@ -13,9 +13,21 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Cell Index Method: bins particles into an M x M grid over the space and, for each particle,
- * only checks candidates in its own cell plus the 8 surrounding ones (wrapped for periodic
- * spaces, clipped at the walls otherwise) instead of every other particle.
+ * Cell Index Method: bins particles into an M x M grid over the space and, for each CELL, only
+ * compares it against itself (each same-cell pair once) and half of its Moore neighborhood -
+ * the textbook "arriba y las 3 celdas de la derecha" trick (self + N, NE, E, SE) - instead of
+ * every other particle. Comparing only that forward half, instead of all 8 neighbors, is what
+ * makes every particle pair get checked exactly once instead of twice (once from each side).
+ *
+ * The "forward half" here isn't the four fixed compass directions: it's whichever of a cell's
+ * Moore neighbors has a strictly greater (cx, cy) key. For any interior, large-enough grid that
+ * is exactly N/NE/E/SE (see the walkthrough in findNeighbors), but plain compass directions
+ * quietly double-count under periodic boundary conditions once M gets small enough (1 or 2) that
+ * opposite directions alias to the same cell - e.g. with M=2, "the cell one to the left" IS "the
+ * cell one to the right" (wrapping the other way), so a fixed-direction rule would have both of
+ * two neighboring cells "discover" each other. Ordering by key sidesteps that: for any two
+ * distinct cells, exactly one has the greater key, so exactly one of them ever processes the
+ * pair, for any M and either boundary condition.
  *
  * M=1 degenerates to a single cell containing everyone - i.e. brute force, which is exactly what
  * the M-sweep in the assignment's point 3 starts from, so no separate brute-force class is
@@ -63,13 +75,11 @@ public final class CellIndexMethod implements NeighborFinder {
 
         boolean periodic = space.isPeriodic();
         Map<Long, List<Particle>> cells = new HashMap<>();
-        Map<Integer, int[]> cellOf = new HashMap<>();
 
         for (Particle p : particles) {
             int cx = clamp(index(p.getPosition().x, box[0], cellWidth), m, periodic);
             int cy = clamp(index(p.getPosition().y, box[2], cellHeight), m, periodic);
             cells.computeIfAbsent(key(cx, cy), k -> new ArrayList<>()).add(p);
-            cellOf.put(p.getId(), new int[] {cx, cy});
         }
 
         Map<Integer, Set<Integer>> neighborSets = new LinkedHashMap<>();
@@ -77,12 +87,19 @@ public final class CellIndexMethod implements NeighborFinder {
             neighborSets.put(p.getId(), new LinkedHashSet<>());
         }
 
-        for (Particle p : particles) {
-            int[] home = cellOf.get(p.getId());
-            int cx = home[0];
-            int cy = home[1];
+        for (Map.Entry<Long, List<Particle>> entry : cells.entrySet()) {
+            long homeKey = entry.getKey();
+            List<Particle> home = entry.getValue();
+            int cx = (int) (homeKey / 1_000_000L);
+            int cy = (int) (homeKey % 1_000_000L);
 
-            Set<Long> visited = new HashSet<>();
+            for (int i = 0; i < home.size(); i++) {
+                for (int j = i + 1; j < home.size(); j++) {
+                    checkAndRecord(home.get(i), home.get(j), space, rc, neighborSets);
+                }
+            }
+
+            Set<Long> forwardNeighborKeys = new HashSet<>();
             for (int dx = -1; dx <= 1; dx++) {
                 int nx = cx + dx;
                 if (periodic) {
@@ -91,22 +108,26 @@ public final class CellIndexMethod implements NeighborFinder {
                     continue;
                 }
                 for (int dy = -1; dy <= 1; dy++) {
+                    if (dx == 0 && dy == 0) continue;
                     int ny = cy + dy;
                     if (periodic) {
                         ny = Math.floorMod(ny, m);
                     } else if (ny < 0 || ny >= m) {
                         continue;
                     }
+                    long neighborKey = key(nx, ny);
+                    if (neighborKey > homeKey) { // the other half is left to that cell's own turn
+                        forwardNeighborKeys.add(neighborKey);
+                    }
+                }
+            }
 
-                    long k = key(nx, ny);
-                    if (!visited.add(k)) continue; // small M under wraparound can revisit a cell
-
-                    for (Particle q : cells.getOrDefault(k, List.of())) {
-                        if (q.getId() == p.getId()) continue;
-                        if (p.borderDistanceTo(q, space) < rc) {
-                            neighborSets.get(p.getId()).add(q.getId());
-                            neighborSets.get(q.getId()).add(p.getId());
-                        }
+            for (long neighborKey : forwardNeighborKeys) {
+                List<Particle> neighborCell = cells.get(neighborKey);
+                if (neighborCell == null) continue;
+                for (Particle p : home) {
+                    for (Particle q : neighborCell) {
+                        checkAndRecord(p, q, space, rc, neighborSets);
                     }
                 }
             }
@@ -119,6 +140,14 @@ public final class CellIndexMethod implements NeighborFinder {
             result.put(p.getId(), ids);
         }
         return result;
+    }
+
+    private static void checkAndRecord(Particle p, Particle q, Space space, double rc,
+                                        Map<Integer, Set<Integer>> neighborSets) {
+        if (p.borderDistanceTo(q, space) < rc) {
+            neighborSets.get(p.getId()).add(q.getId());
+            neighborSets.get(q.getId()).add(p.getId());
+        }
     }
 
     private static int index(double coord, double origin, double cellSize) {
