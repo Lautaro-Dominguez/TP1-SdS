@@ -22,7 +22,8 @@ import java.util.Map;
  */
 final class SpatialHashGrid {
 
-    private final double cellSize;
+    private final double cellWidth;
+    private final double cellHeight;
     private final int cols;
     private final int rows;
     private final double originX;
@@ -34,10 +35,30 @@ final class SpatialHashGrid {
         double[] box = space.boundingBox(); // {xMin, xMax, yMin, yMax}
         this.originX = box[0];
         this.originY = box[2];
-        this.cellSize = cellSize;
-        this.cols = Math.max(1, (int) Math.ceil((box[1] - box[0]) / cellSize));
-        this.rows = Math.max(1, (int) Math.ceil((box[3] - box[2]) / cellSize));
         this.periodic = space.isPeriodic();
+
+        double width = box[1] - box[0];
+        double height = box[3] - box[2];
+
+        if (periodic) {
+            // Periodic wraparound treats column cols-1 as adjacent to column 0. If the grid
+            // doesn't tile the domain evenly (width isn't a multiple of cellSize), that seam
+            // glues together two cells whose real wrapped separation is less than cellSize,
+            // while their *index* distance is 2 - outside the ringWidth=1 Moore neighborhood
+            // nearby() checks. Sizing cells as width/cols (floor -> cols*cellWidth == width
+            // exactly, and cellWidth >= cellSize) removes the seam instead of papering over it.
+            this.cols = Math.max(1, (int) Math.floor(width / cellSize));
+            this.rows = Math.max(1, (int) Math.floor(height / cellSize));
+            this.cellWidth = width / this.cols;
+            this.cellHeight = height / this.rows;
+        } else {
+            // No wraparound seam to worry about: it's fine for the last row/column to be a
+            // shorter leftover cell, so cols/rows just need to cover the domain (ceil).
+            this.cols = Math.max(1, (int) Math.ceil(width / cellSize));
+            this.rows = Math.max(1, (int) Math.ceil(height / cellSize));
+            this.cellWidth = cellSize;
+            this.cellHeight = cellSize;
+        }
     }
 
     void insert(Particle p) {
@@ -68,9 +89,9 @@ final class SpatialHashGrid {
 
     private long key(int cx, int cy) { return (long) cx * 1_000_000L + cy; }
 
-    private int col(double x) { return (int) Math.floor((x - originX) / cellSize); }
+    private int col(double x) { return (int) Math.floor((x - originX) / cellWidth); }
 
-    private int row(double y) { return (int) Math.floor((y - originY) / cellSize); }
+    private int row(double y) { return (int) Math.floor((y - originY) / cellHeight); }
 
     private int clampOrWrapCol(int c) {
         return periodic ? Math.floorMod(c, cols) : Math.max(0, Math.min(cols - 1, c));
