@@ -128,4 +128,3 @@ sim.io          ParticleFileWriter, ParticleFileReader, ParamsFileWriter, Neighb
 sim.app         Main, CellIndexMain, MaxCapacityProbe, MSweepBenchmark, NSweepBenchmark
 ```
 
-Ver el mensaje del chat para la explicación de las decisiones de diseño.

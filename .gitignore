@@ -1,4 +1,4 @@
-out/
+out
 *.class
 
 output/
@@ -8,3 +8,5 @@ test-output/
 .vscode/
 *.iml
 .idea/
+
+*.png
