@@ -1,6 +1,7 @@
 """TP1, punto 3: grafica tiempo de busqueda de vecinos vs M, para uno o mas N, con barras de
-error (desvio estandar) a partir del CSV que escribe sim.app.MSweepBenchmark. Usa escala
-logaritmica en el eje que corresponda si los datos abarcan mas de una decada.
+error (desvio estandar) a partir del CSV que escribe sim.app.MSweepBenchmark. M en escala lineal
+(va de 1 al M maximo valido, un rango chico) y el tiempo en escala logaritmica (entre fuerza
+bruta y el M optimo varia en varios ordenes de magnitud).
 """
 import argparse
 import csv
@@ -20,13 +21,6 @@ def read_csv(path):
     return by_n
 
 
-def spans_orders_of_magnitude(values, threshold=10):
-    positive = [v for v in values if v > 0]
-    if len(positive) < 2:
-        return False
-    return max(positive) / min(positive) >= threshold
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", required=True, help="CSV generado por sim.app.MSweepBenchmark")
@@ -38,20 +32,17 @@ def main():
         raise SystemExit(f"{args.csv} no tiene filas")
 
     fig, ax = plt.subplots(figsize=(7, 5))
-    all_times = []
 
     for n, points in sorted(data.items()):
         ms = [p[0] for p in points]
         means = [p[1] for p in points]
         stds = [p[2] for p in points]
-        all_times.extend(means)
         ax.errorbar(ms, means, yerr=stds, marker="o", capsize=3, label=f"N={n}")
 
         best_m, best_mean, _ = min(points, key=lambda t: t[1])
         print(f"N={n}: M optimo sugerido = {best_m} (mean={best_mean:.4f} ms)")
 
-    if spans_orders_of_magnitude(all_times):
-        ax.set_yscale("log")
+    ax.set_yscale("log")
 
     ax.set_xlabel("M")
     ax.set_ylabel("tiempo de busqueda de vecinos (ms)")

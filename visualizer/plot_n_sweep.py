@@ -1,7 +1,7 @@
 """TP1, punto 4: grafica tiempo de busqueda de vecinos vs N, superponiendo la curva de L fija
 (punto 4.1, "densidad libre") con la de densidad fija (punto 4.2), a partir de los CSV que
-escribe sim.app.NSweepBenchmark. Usa escala logaritmica en el eje que corresponda si los datos
-abarcan mas de una decada.
+escribe sim.app.NSweepBenchmark. Log-log: N abarca dos ordenes de magnitud (10 a ~1000+) y el
+tiempo tambien varia en varios ordenes de magnitud en ese rango.
 """
 import argparse
 import csv
@@ -16,13 +16,6 @@ def read_csv(path):
             points.append((int(row["N"]), float(row["meanMs"]), float(row["stdDevMs"])))
     points.sort(key=lambda t: t[0])
     return points
-
-
-def spans_orders_of_magnitude(values, threshold=10):
-    positive = [v for v in values if v > 0]
-    if len(positive) < 2:
-        return False
-    return max(positive) / min(positive) >= threshold
 
 
 def plot_series(ax, points, label, marker):
@@ -42,21 +35,14 @@ def main():
     args = parser.parse_args()
 
     fig, ax = plt.subplots(figsize=(7, 5))
-    all_x, all_y = [], []
 
-    ns, means = plot_series(ax, read_csv(args.fixedL), "L fija (densidad libre)", "o")
-    all_x.extend(ns)
-    all_y.extend(means)
+    plot_series(ax, read_csv(args.fixedL), "L fija (densidad libre)", "o")
 
     if args.fixedDensity:
-        ns, means = plot_series(ax, read_csv(args.fixedDensity), "densidad fija", "s")
-        all_x.extend(ns)
-        all_y.extend(means)
+        plot_series(ax, read_csv(args.fixedDensity), "densidad fija", "s")
 
-    if spans_orders_of_magnitude(all_x):
-        ax.set_xscale("log")
-    if spans_orders_of_magnitude(all_y):
-        ax.set_yscale("log")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
 
     ax.set_xlabel("N")
     ax.set_ylabel("tiempo de busqueda de vecinos (ms)")
