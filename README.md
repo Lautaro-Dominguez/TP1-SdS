@@ -84,8 +84,13 @@ conviene repetir la corrida antes de leerlo como una propiedad del algoritmo.
    Para L=20, rc=1, ri=U[0.23,0.26] y seed 42 da ~1067.
 2. Barrer M de 1 (fuerza bruta) al máximo válido, para un N intermedio y el N más alto:
    ```bash
+<<<<<<< HEAD
    java -cp out sim.app.MSweepBenchmark --Ns 500,1067 --L 20 --rc 1 --rMin 0.23 --rMax 0.26 \
        --periodic false --reps 100 --seed 42 --outCsv output/bench_m.csv
+=======
+   java -cp out sim.app.MSweepBenchmark --Ns 500,2200 --L 20 --rc 1 --rMin 0.23 --rMax 0.26 \
+       --periodic false --reps 5000 --outCsv output/bench_m.csv
+>>>>>>> 7ae0326 (readmechanges)
    ```
    El M máximo válido con estos parámetros es 13 (`L/M > rc + 2*rMax` → `20/13 = 1.538 > 1.52`).
    El trabajo intrínseco (pares candidatos a comparar) baja monótonamente con M: 124750 en M=1 a
@@ -108,7 +113,11 @@ el barrido siempre se detiene en el M máximo permitido.
 4.1, con L=20 fijo ("densidad libre" — la densidad N/L² crece con N):
 ```bash
 java -cp out sim.app.NSweepBenchmark --mode fixedL \
+<<<<<<< HEAD
     --Ns 10,25,50,100,200,400,600,800,1000,1067 --L 20 --M 13 --rc 1 --reps 100 \
+=======
+    --Ns 100,250,500,1000,1500,2000,2200,4000,6000,10000 --L 20 --M 10 --rc 1 --reps 1000 \
+>>>>>>> 7ae0326 (readmechanges)
     --outCsv output/bench_n_fixedL.csv
 ```
 (`--M` es el M óptimo que encontraste en el punto 3.)
@@ -116,8 +125,13 @@ java -cp out sim.app.NSweepBenchmark --mode fixedL \
 4.2, con densidad fija — elegí un valor de la columna `density` que te haya quedado en el CSV de
 4.1, e incrementá L junto con N para mantenerla:
 ```bash
+<<<<<<< HEAD
 java -cp out sim.app.NSweepBenchmark --mode fixedDensity --scaleM true \
     --Ns 10,25,50,100,200,400,600,800,1000,1067 --density 1.0 --M 13 --L 20 --rc 1 --reps 100 \
+=======
+java -cp out sim.app.NSweepBenchmark --mode fixedDensity \
+    --Ns 100,250,500,1000,1500,2000,2200,4000,6000,10000 --density 1.25 --M 10 --rc 1 --reps 1000 \
+>>>>>>> 7ae0326 (readmechanges)
     --outCsv output/bench_n_fixedDensity.csv
 ```
 

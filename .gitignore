@@ -10,3 +10,4 @@ test-output/
 .idea/
 
 *.png
+*.venv
