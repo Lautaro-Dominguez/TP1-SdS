@@ -26,18 +26,19 @@ import java.util.Random;
  * M-vs-time curve (with error bars) can be plotted with visualizer/plot_m_sweep.py.
  *
  * Usage:
- *   java -cp out sim.app.MSweepBenchmark --Ns 500,2200 --L 20 --rc 1 --rMin 0.23 --rMax 0.26 \
+ *   java -cp out sim.app.MSweepBenchmark --Ns 500,1067 --L 20 --rc 1 --rMin 0.23 --rMax 0.26 \
  *       --periodic false --reps 100 --seed 42 --outCsv output/bench_m.csv
  *
  * --Ns takes the assignment's "uno intermedio y el más alto posible" as a comma-separated list;
- * pass whatever N values you settled on after probing capacity with sim.app.MaxCapacityProbe.
+ * pass whatever N values you settled on after probing capacity with sim.app.MaxCapacityProbe
+ * (~1067 for L=20, ri = U[0.23, 0.26], seed 42 - which is where the default comes from).
  */
 public final class MSweepBenchmark {
 
     public static void main(String[] args) {
         Map<String, String> flags = parseFlags(args);
 
-        int[] ns = parseIntList(flags.getOrDefault("Ns", "500,2200"));
+        int[] ns = parseIntList(flags.getOrDefault("Ns", "500,1067"));
         double l = Double.parseDouble(flags.getOrDefault("L", "20"));
         double rc = Double.parseDouble(flags.getOrDefault("rc", "1"));
         double rMin = Double.parseDouble(flags.getOrDefault("rMin", "0.23"));
@@ -50,6 +51,11 @@ public final class MSweepBenchmark {
         Space space = RectangularSpace.square(l, periodic);
         double minCellSize = rc + 2 * rMax;
         int maxM = (int) Math.floor(l / minCellSize);
+        if (maxM < 1) {
+            throw new IllegalArgumentException(String.format(
+                "L=%.4f es demasiado chico para estos rc/rMax: ni M=1 cumple L/M > rc + 2*rMax "
+                + "(%.4f). Subí L, o bajá rc/rMax.", l, minCellSize));
+        }
 
         StringBuilder csv = new StringBuilder("N,M,meanMs,stdDevMs,reps\n");
         for (int n : ns) {

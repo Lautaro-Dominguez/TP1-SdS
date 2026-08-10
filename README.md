@@ -62,9 +62,18 @@ Dibuja todas las partículas, resalta la partícula `--id` y sus vecinas de otro
 Todo lo de acá abajo mide únicamente la búsqueda de vecinos (`CellIndexMethod.findNeighbors`),
 no la generación de partículas — se genera una configuración una sola vez y se repite la
 búsqueda `--reps` veces sobre ella para sacar promedio y desvío estándar, tal como pide el punto
-3. Cada corrida escribe un CSV (`N,M,meanMs,stdDevMs,reps` o `N,L,density,meanMs,stdDevMs,reps`);
-los scripts de Python lo leen y grafican, y usan escala logarítmica sola cuando los datos abarcan
-más de una década en ese eje.
+3. Cada corrida escribe un CSV (`N,M,meanMs,stdDevMs,reps` para el barrido de M,
+`N,M,L,cellSize,density,meanMs,stdDevMs,reps` para el de N); los scripts de Python lo leen y
+grafican. `plot_m_sweep.py` usa eje Y logarítmico y `plot_n_sweep.py` eje X logarítmico
+(la consigna pide log donde el rango abarca varios órdenes de magnitud).
+
+Sobre la medición: el promedio y el desvío que se reportan son sensibles a pausas de GC de la JVM.
+Con `--reps 200` en N=1067 se observaron repeticiones aisladas de 25–41 ms contra una mediana de
+1.2 ms; una sola de esas infla el promedio y sobre todo el desvío de ese punto. Además, correr
+todas las repeticiones de un M y después las del siguiente hace que la deriva del procesador se
+le atribuya a un M en particular (así apareció un pico espurio en M=12 que desaparece midiendo
+los M en round-robin). Si un punto del barrido sale con un desvío comparable a su media, es eso:
+conviene repetir la corrida antes de leerlo como una propiedad del algoritmo.
 
 ### Punto 3 — variación de M
 
@@ -72,11 +81,19 @@ más de una década en ese eje.
    ```bash
    java -cp out sim.app.MaxCapacityProbe --L 20 --rMin 0.23 --rMax 0.26 --periodic false
    ```
+   Para L=20, rc=1, ri=U[0.23,0.26] y seed 42 da ~1067.
 2. Barrer M de 1 (fuerza bruta) al máximo válido, para un N intermedio y el N más alto:
    ```bash
-   java -cp out sim.app.MSweepBenchmark --Ns 500,2200 --L 20 --rc 1 --rMin 0.23 --rMax 0.26 \
+   java -cp out sim.app.MSweepBenchmark --Ns 500,1067 --L 20 --rc 1 --rMin 0.23 --rMax 0.26 \
        --periodic false --reps 100 --seed 42 --outCsv output/bench_m.csv
    ```
+   El M máximo válido con estos parámetros es 13 (`L/M > rc + 2*rMax` → `20/13 = 1.538 > 1.52`).
+   El trabajo intrínseco (pares candidatos a comparar) baja monótonamente con M: 124750 en M=1 a
+   6084 en M=13 para N=500, es decir 20x menos comparaciones. El tiempo medido, en cambio, deja
+   de bajar alrededor de M=8 y se aplana hasta M=13, porque a partir de ahí domina el costo O(N)
+   de armar las listas de vecinos, que no depende de M. O sea: el "M óptimo" no es un valor
+   puntual sino una meseta; cualquier M entre 8 y 13 es equivalente dentro del error, y M=13 es el
+   que minimiza comparaciones.
 3. Graficar (también imprime el M óptimo sugerido por cada N, para usar en el punto 4):
    ```bash
    python3 visualizer/plot_m_sweep.py --csv output/bench_m.csv --output figura_m.png
@@ -91,7 +108,7 @@ el barrido siempre se detiene en el M máximo permitido.
 4.1, con L=20 fijo ("densidad libre" — la densidad N/L² crece con N):
 ```bash
 java -cp out sim.app.NSweepBenchmark --mode fixedL \
-    --Ns 10,50,100,250,500,1000,1500,2000,2200 --L 20 --M 6 --rc 1 --reps 100 \
+    --Ns 10,25,50,100,200,400,600,800,1000,1067 --L 20 --M 13 --rc 1 --reps 100 \
     --outCsv output/bench_n_fixedL.csv
 ```
 (`--M` es el M óptimo que encontraste en el punto 3.)
@@ -99,10 +116,27 @@ java -cp out sim.app.NSweepBenchmark --mode fixedL \
 4.2, con densidad fija — elegí un valor de la columna `density` que te haya quedado en el CSV de
 4.1, e incrementá L junto con N para mantenerla:
 ```bash
-java -cp out sim.app.NSweepBenchmark --mode fixedDensity \
-    --Ns 10,50,100,250,500,1000,1500,2000,2200 --density 1.25 --M 6 --rc 1 --reps 100 \
+java -cp out sim.app.NSweepBenchmark --mode fixedDensity --scaleM true \
+    --Ns 10,25,50,100,200,400,600,800,1000,1067 --density 1.0 --M 13 --L 20 --rc 1 --reps 100 \
     --outCsv output/bench_n_fixedDensity.csv
 ```
+
+`--scaleM true` recalcula M en cada N para mantener el **tamaño de celda** que implicaba
+`--M 13` con `--L 20` (1.538), en lugar de dejar M literalmente en 13. Hace falta por dos razones,
+las dos consecuencia de que en 4.2 L crece con N:
+
+- Con M fijo en 13, `L/M > rc + 2*rMax` exige `L > 19.76`, o sea `N > 390` con densidad 1: los N
+  chicos se saltean enteros y el barrido arranca en N=400, cuando el punto 4 pide al menos 10
+  valores desde N=10.
+- Con M fijo, la celda `L/M` crece con N, así que la cantidad de partículas por celda crece y los
+  pares candidatos crecen como N²: la búsqueda se degrada hacia fuerza bruta justo en el caso que
+  4.2 quiere mostrar. Medido con densidad 1: los pares candidatos van de 3970 (N=400) a 216423
+  (N=3000) con M fijo — 7,5x más N, 55x más trabajo — contra 3970 → 31213 con `--scaleM true`, que
+  es 7,9x, o sea lineal.
+
+El óptimo del punto 3 es en realidad un tamaño de celda; M solo lo nombra para un L en particular,
+así que al cambiar L lo que se conserva es la celda. Si querés mostrar igual la variante literal
+(M fijo en 13), corré el mismo comando sin `--scaleM` y superponé las tres curvas.
 
 Graficar ambas curvas superpuestas, con leyenda distinguiendo "densidad libre" de "densidad fija":
 ```bash
