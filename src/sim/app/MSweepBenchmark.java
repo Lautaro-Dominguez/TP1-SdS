@@ -6,6 +6,8 @@ import sim.core.RectangularSpace;
 import sim.core.Space;
 import sim.generation.ParticleGenerator;
 import sim.generation.RandomSequentialGenerator;
+import sim.neighbors.CellIndexMethod;
+import sim.neighbors.NeighborFinder;
 import sim.random.ConstantDistribution;
 import sim.random.Distribution;
 import sim.random.UniformDistribution;
@@ -14,6 +16,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +27,11 @@ import java.util.Random;
  * Cell Index Method search from M=1 (fuerza bruta) up to the maximum M the L/M > rc + 2*rMax
  * criterion allows, repeating each search --reps times and writing mean/std to a CSV, so the
  * M-vs-time curve (with error bars) can be plotted with visualizer/plot_m_sweep.py.
+ *
+ * All M values for a given N are timed together in round-robin order
+ * (BenchmarkRunner.timeSearchRoundRobin), not one M's repetitions after another - see that
+ * method's javadoc. Measured impact on N=500: sequential order put a spurious ~65% mean bump at
+ * M=12-13 that round-robin makes disappear entirely.
  *
  * Usage:
  *   java -cp out sim.app.MSweepBenchmark --Ns 500,1067 --L 20 --rc 1 --rMin 0.23 --rMax 0.26 \
@@ -67,9 +75,17 @@ public final class MSweepBenchmark {
                 continue;
             }
 
-            System.out.printf("N=%d: M de 1 a %d, %d repeticiones cada uno%n", n, maxM, reps);
+            System.out.printf("N=%d: M de 1 a %d, %d repeticiones cada uno (round-robin)%n", n, maxM, reps);
+            List<NeighborFinder> finders = new ArrayList<>();
             for (int m = 1; m <= maxM; m++) {
-                BenchmarkRunner.Result result = BenchmarkRunner.timeSearch(space, particles, rc, m, reps);
+                finders.add(new CellIndexMethod(m));
+            }
+            List<BenchmarkRunner.Result> results =
+                BenchmarkRunner.timeSearchRoundRobin(space, particles, rc, finders, reps);
+
+            for (int i = 0; i < finders.size(); i++) {
+                int m = i + 1;
+                BenchmarkRunner.Result result = results.get(i);
                 csv.append(n).append(',').append(m).append(',')
                    .append(result.meanMs).append(',').append(result.stdDevMs).append(',').append(reps)
                    .append('\n');

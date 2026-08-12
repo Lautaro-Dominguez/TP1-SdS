@@ -39,13 +39,21 @@ Lee `static.txt`/`dynamic.txt`/`params.properties` de `--inDir` (por defecto los
 `params.properties`, e imprime el tiempo de ejecución. M y rc se pueden pisar por línea de
 comando (`--M`, `--rc`) sin regenerar las partículas — útil para el barrido de M del punto 3.
 
-- M=1 degenera a fuerza bruta (una sola celda contiene a todas las partículas); es el mismo
-  algoritmo, no hace falta una implementación separada.
 - Si M supera el máximo válido para las partículas generadas (`L/M > rc + 2*rMax`), tira un
   `IllegalArgumentException` con el M máximo permitido, tal como pide la consigna.
 - Salida: `output/neighbors.txt`, una línea por partícula:
   `[id id_vecino_1 id_vecino_2 ...]` (o `[id]` sin vecinos) — formato de la consigna (punto 5),
   compatible con `visualizer/test_data/neighbors.txt`.
+
+`--algorithm bruteforce` (default `cim`) corre en cambio `BruteForceMethod`: un O(N²) standalone,
+no la degeneración M=1 del CIM, pedido aparte por la cátedra para poder cruzar resultados contra
+el CIM. Ignora `--M`. Produce el mismo formato de `neighbors.txt`, así que se puede diffear la
+salida de ambos sobre la misma configuración para validar que el CIM está bien implementado:
+
+```bash
+java -cp out sim.app.CellIndexMain --inDir output --outDir /tmp/bf --algorithm bruteforce
+diff output/neighbors.txt /tmp/bf/neighbors.txt   # debería no imprimir nada
+```
 
 ## 3. Visualizar
 
@@ -67,13 +75,6 @@ búsqueda `--reps` veces sobre ella para sacar promedio y desvío estándar, tal
 grafican. `plot_m_sweep.py` usa eje Y logarítmico y `plot_n_sweep.py` eje X logarítmico
 (la consigna pide log donde el rango abarca varios órdenes de magnitud).
 
-Sobre la medición: el promedio y el desvío que se reportan son sensibles a pausas de GC de la JVM.
-Con `--reps 200` en N=1067 se observaron repeticiones aisladas de 25–41 ms contra una mediana de
-1.2 ms; una sola de esas infla el promedio y sobre todo el desvío de ese punto. Además, correr
-todas las repeticiones de un M y después las del siguiente hace que la deriva del procesador se
-le atribuya a un M en particular (así apareció un pico espurio en M=12 que desaparece midiendo
-los M en round-robin). Si un punto del barrido sale con un desvío comparable a su media, es eso:
-conviene repetir la corrida antes de leerlo como una propiedad del algoritmo.
 
 ### Punto 3 — variación de M
 
@@ -81,16 +82,11 @@ conviene repetir la corrida antes de leerlo como una propiedad del algoritmo.
    ```bash
    java -cp out sim.app.MaxCapacityProbe --L 20 --rMin 0.23 --rMax 0.26 --periodic false
    ```
-   Para L=20, rc=1, ri=U[0.23,0.26] y seed 42 da ~1067.
+   Para L=20, rc=1, ri=U[0.23,0.26] da ~1067.
 2. Barrer M de 1 (fuerza bruta) al máximo válido, para un N intermedio y el N más alto:
    ```bash
-<<<<<<< HEAD
    java -cp out sim.app.MSweepBenchmark --Ns 500,1067 --L 20 --rc 1 --rMin 0.23 --rMax 0.26 \
-       --periodic false --reps 100 --seed 42 --outCsv output/bench_m.csv
-=======
-   java -cp out sim.app.MSweepBenchmark --Ns 500,2200 --L 20 --rc 1 --rMin 0.23 --rMax 0.26 \
-       --periodic false --reps 5000 --outCsv output/bench_m.csv
->>>>>>> 7ae0326 (readmechanges)
+       --periodic false --reps 100 --outCsv output/bench_m.csv
    ```
    El M máximo válido con estos parámetros es 13 (`L/M > rc + 2*rMax` → `20/13 = 1.538 > 1.52`).
    El trabajo intrínseco (pares candidatos a comparar) baja monótonamente con M: 124750 en M=1 a
@@ -113,11 +109,7 @@ el barrido siempre se detiene en el M máximo permitido.
 4.1, con L=20 fijo ("densidad libre" — la densidad N/L² crece con N):
 ```bash
 java -cp out sim.app.NSweepBenchmark --mode fixedL \
-<<<<<<< HEAD
     --Ns 10,25,50,100,200,400,600,800,1000,1067 --L 20 --M 13 --rc 1 --reps 100 \
-=======
-    --Ns 100,250,500,1000,1500,2000,2200,4000,6000,10000 --L 20 --M 10 --rc 1 --reps 1000 \
->>>>>>> 7ae0326 (readmechanges)
     --outCsv output/bench_n_fixedL.csv
 ```
 (`--M` es el M óptimo que encontraste en el punto 3.)
@@ -125,13 +117,8 @@ java -cp out sim.app.NSweepBenchmark --mode fixedL \
 4.2, con densidad fija — elegí un valor de la columna `density` que te haya quedado en el CSV de
 4.1, e incrementá L junto con N para mantenerla:
 ```bash
-<<<<<<< HEAD
 java -cp out sim.app.NSweepBenchmark --mode fixedDensity --scaleM true \
     --Ns 10,25,50,100,200,400,600,800,1000,1067 --density 1.0 --M 13 --L 20 --rc 1 --reps 100 \
-=======
-java -cp out sim.app.NSweepBenchmark --mode fixedDensity \
-    --Ns 100,250,500,1000,1500,2000,2200,4000,6000,10000 --density 1.25 --M 10 --rc 1 --reps 1000 \
->>>>>>> 7ae0326 (readmechanges)
     --outCsv output/bench_n_fixedDensity.csv
 ```
 
@@ -152,10 +139,21 @@ El óptimo del punto 3 es en realidad un tamaño de celda; M solo lo nombra para
 así que al cambiar L lo que se conserva es la celda. Si querés mostrar igual la variante literal
 (M fijo en 13), corré el mismo comando sin `--scaleM` y superponé las tres curvas.
 
-Graficar ambas curvas superpuestas, con leyenda distinguiendo "densidad libre" de "densidad fija":
+**Fuerza bruta, para comparar contra el CIM** — mismo `--mode fixedL`, pero con
+`--algorithm bruteforce` (`--M`/`--scaleM` no aplican, se ignoran). Es O(N²), así que conviene un
+rango de N más chico que el del CIM:
+```bash
+java -cp out sim.app.NSweepBenchmark --algorithm bruteforce --mode fixedL \
+    --Ns 10,25,50,100,200,400,600,800,1000,1067 --L 20 --rc 1 --reps 100 \
+    --outCsv output/bench_n_bruteforce.csv
+```
+
+Graficar las curvas superpuestas, con leyenda distinguiendo "densidad libre", "densidad fija" y
+"fuerza bruta" (`--bruteForce` es opcional):
 ```bash
 python3 visualizer/plot_n_sweep.py --fixedL output/bench_n_fixedL.csv \
-    --fixedDensity output/bench_n_fixedDensity.csv --output figura_n.png
+    --fixedDensity output/bench_n_fixedDensity.csv --bruteForce output/bench_n_bruteforce.csv \
+    --output figura_n.png
 ```
 
 Un N puede no llegar a graficarse en algún modo (por ejemplo, un N chico forzado a un L muy
@@ -169,8 +167,8 @@ abortar todo el barrido.
 sim.core        Vector2D, Space/RectangularSpace, Shape/CircleShape/PointShape, Particle
 sim.random      Distribution, UniformDistribution, ConstantDistribution
 sim.generation  ParticleGenerator, RandomSequentialGenerator, SpatialHashGrid (interno)
-sim.neighbors   NeighborFinder, CellIndexMethod
-sim.bench       BenchmarkRunner (repite una búsqueda y saca media/desvío)
+sim.neighbors   NeighborFinder, CellIndexMethod, BruteForceMethod, NeighborRecording (interno)
+sim.bench       BenchmarkRunner (repite una búsqueda -o varias en round-robin- y saca media/desvío)
 sim.config      SimulationConfig, ConfigLoader
 sim.io          ParticleFileWriter, ParticleFileReader, ParamsFileWriter, NeighborFileWriter
 sim.app         Main, CellIndexMain, MaxCapacityProbe, MSweepBenchmark, NSweepBenchmark

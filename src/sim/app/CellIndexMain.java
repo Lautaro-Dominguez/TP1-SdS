@@ -5,6 +5,7 @@ import sim.core.RectangularSpace;
 import sim.core.Space;
 import sim.io.NeighborFileWriter;
 import sim.io.ParticleFileReader;
+import sim.neighbors.BruteForceMethod;
 import sim.neighbors.CellIndexMethod;
 import sim.neighbors.NeighborFinder;
 
@@ -31,6 +32,10 @@ import java.util.Properties;
  * but can be overridden on the command line without touching the particle configuration - this
  * is what the M-sweep in point 3 needs: same particles, many different M.
  *
+ * --algorithm cim (default) or bruteforce selects which NeighborFinder runs; bruteforce ignores M
+ * and writes the exact same neighbors.txt format, so its output can be diffed against CIM's on the
+ * same input to cross-check correctness.
+ *
  * To see the figure the assignment asks for (selected particle + its neighbors highlighted):
  *   python3 visualizer/visualizer.py --static output/static.txt --dynamic output/dynamic.txt \
  *       --neighbors output/neighbors.txt --id 1
@@ -54,7 +59,10 @@ public final class CellIndexMain {
             inDir.resolve("dynamic.txt"), staticData.radii, staticData.properties);
 
         Space space = RectangularSpace.square(staticData.l, periodic);
-        NeighborFinder finder = new CellIndexMethod(m);
+        String algorithm = flags.getOrDefault("algorithm", "cim");
+        NeighborFinder finder = "bruteforce".equals(algorithm)
+            ? new BruteForceMethod()
+            : new CellIndexMethod(m);
 
         long start = System.nanoTime();
         Map<Integer, List<Integer>> neighbors = finder.findNeighbors(space, particles, rc);
@@ -64,8 +72,8 @@ public final class CellIndexMain {
         NeighborFileWriter.write(outputPath, neighbors);
 
         System.out.printf(
-            "Found neighbors for %d particles (M=%d, rc=%.2f, periodic=%b) in %d ms -> %s%n",
-            particles.size(), m, rc, periodic, elapsedMs, outputPath);
+            "Found neighbors for %d particles (algorithm=%s, M=%d, rc=%.2f, periodic=%b) in %d ms -> %s%n",
+            particles.size(), algorithm, m, rc, periodic, elapsedMs, outputPath);
     }
 
     private static Map<String, String> parseFlags(String[] args) {

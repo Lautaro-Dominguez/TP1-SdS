@@ -12,6 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static sim.neighbors.NeighborRecording.checkAndRecord;
+import static sim.neighbors.NeighborRecording.toSortedResult;
+
 /**
  * Cell Index Method: bins particles into an M x M grid over the space and, for each CELL, only
  * compares it against itself (each same-cell pair once) and half of its Moore neighborhood -
@@ -29,9 +32,11 @@ import java.util.Set;
  * distinct cells, exactly one has the greater key, so exactly one of them ever processes the
  * pair, for any M and either boundary condition.
  *
- * M=1 degenerates to a single cell containing everyone - i.e. brute force, which is exactly what
- * the M-sweep in the assignment's point 3 starts from, so no separate brute-force class is
- * needed.
+ * M=1 degenerates to a single cell containing everyone - i.e. brute force - which is exactly what
+ * the M-sweep in the assignment's point 3 starts from. BruteForceMethod duplicates that O(n^2)
+ * behavior as its own standalone NeighborFinder (the assignment asks for it as a separate
+ * implementation, to cross-check this one), sharing the pair-checking/result-building logic below
+ * via NeighborRecording instead of going through the cell machinery.
  *
  * This is only correct when the cell size is large enough that two particles closer than rc
  * (border to border) can never end up more than one cell apart: cellSize > rc + 2*rMax (see
@@ -133,21 +138,7 @@ public final class CellIndexMethod implements NeighborFinder {
             }
         }
 
-        Map<Integer, List<Integer>> result = new LinkedHashMap<>();
-        for (Particle p : particles) {
-            List<Integer> ids = new ArrayList<>(neighborSets.get(p.getId()));
-            ids.sort(null);
-            result.put(p.getId(), ids);
-        }
-        return result;
-    }
-
-    private static void checkAndRecord(Particle p, Particle q, Space space, double rc,
-                                        Map<Integer, Set<Integer>> neighborSets) {
-        if (p.borderDistanceTo(q, space) < rc) {
-            neighborSets.get(p.getId()).add(q.getId());
-            neighborSets.get(q.getId()).add(p.getId());
-        }
+        return toSortedResult(particles, neighborSets);
     }
 
     private static int index(double coord, double origin, double cellSize) {

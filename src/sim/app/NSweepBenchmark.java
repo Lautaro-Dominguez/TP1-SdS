@@ -6,6 +6,9 @@ import sim.core.RectangularSpace;
 import sim.core.Space;
 import sim.generation.ParticleGenerator;
 import sim.generation.RandomSequentialGenerator;
+import sim.neighbors.BruteForceMethod;
+import sim.neighbors.CellIndexMethod;
+import sim.neighbors.NeighborFinder;
 import sim.random.ConstantDistribution;
 import sim.random.Distribution;
 import sim.random.UniformDistribution;
@@ -55,9 +58,17 @@ import java.util.Random;
  *       --Ns 10,50,100,250,500,1000,1500,2000,2200 --density 1.25 --M 6 --rc 1 --reps 100 \
  *       --scaleM true --outCsv output/bench_n_fixedDensity.csv
  *
- * Plot both together with:
+ * --algorithm bruteforce (default cim) times BruteForceMethod instead: --M/--scaleM don't apply
+ * (dropped from the CSV as M=0, cellSize=0) and every N uses the same O(n^2) search regardless of
+ * L, so it's mainly useful with --mode fixedL, run over a smaller N range than the CIM sweep since
+ * it's quadratic:
+ *   java -cp out sim.app.NSweepBenchmark --algorithm bruteforce --mode fixedL \
+ *       --Ns 10,50,100,250,500,1000,1500 --L 20 --rc 1 --reps 100 \
+ *       --outCsv output/bench_n_bruteforce.csv
+ *
+ * Plot all together with:
  *   python3 visualizer/plot_n_sweep.py --fixedL output/bench_n_fixedL.csv \
- *       --fixedDensity output/bench_n_fixedDensity.csv
+ *       --fixedDensity output/bench_n_fixedDensity.csv --bruteForce output/bench_n_bruteforce.csv
  *
  * Some N can be unreachable in a given mode (e.g. a small N forced into a tiny L by a high fixed
  * density may not fit the radii, or may leave L/M too small for the requested M) - those rows
@@ -79,12 +90,19 @@ public final class NSweepBenchmark {
         int reps = Integer.parseInt(flags.getOrDefault("reps", "100"));
         long seed = Long.parseLong(flags.getOrDefault("seed", "42"));
 
-        if (!flags.containsKey("M")) {
-            throw new IllegalArgumentException(
-                "--M es obligatorio: usa el M óptimo que encontraste en el barrido de M (punto 3)");
+        String algorithm = flags.getOrDefault("algorithm", "cim");
+        boolean bruteForce = "bruteforce".equals(algorithm);
+
+        int m = 0;
+        boolean scaleM = false;
+        if (!bruteForce) {
+            if (!flags.containsKey("M")) {
+                throw new IllegalArgumentException(
+                    "--M es obligatorio: usa el M óptimo que encontraste en el barrido de M (punto 3)");
+            }
+            m = Integer.parseInt(flags.get("M"));
+            scaleM = Boolean.parseBoolean(flags.getOrDefault("scaleM", "false"));
         }
-        int m = Integer.parseInt(flags.get("M"));
-        boolean scaleM = Boolean.parseBoolean(flags.getOrDefault("scaleM", "false"));
 
         double fixedL = Double.parseDouble(flags.getOrDefault("L", "20"));
         if (fixedDensity && !flags.containsKey("density")) {
@@ -93,12 +111,11 @@ public final class NSweepBenchmark {
         }
         double density = fixedDensity ? Double.parseDouble(flags.get("density")) : 0.0;
 
-        Path outCsv = Path.of(flags.getOrDefault("outCsv",
-            fixedDensity ? "output/bench_n_fixedDensity.csv" : "output/bench_n_fixedL.csv"));
+        Path outCsv = Path.of(flags.getOrDefault("outCsv", defaultOutCsv(bruteForce, fixedDensity)));
 
         // The optimum from point 3 is really a cell size; M only names it for one particular L.
-        double targetCellSize = fixedL / m;
-        if (scaleM) {
+        double targetCellSize = !bruteForce ? fixedL / m : 0.0;
+        if (!bruteForce && scaleM) {
             System.out.printf("--scaleM: M se recalcula por N para mantener el tamaño de celda en %.4f "
                 + "(el que implica M=%d con L=%.2f)%n", targetCellSize, m, fixedL);
         }
@@ -109,7 +126,8 @@ public final class NSweepBenchmark {
             double actualDensity = n / (l * l);
             Space space = RectangularSpace.square(l, periodic);
 
-            int mn = scaleM ? Math.max(1, (int) Math.floor(l / targetCellSize)) : m;
+            int mn = bruteForce ? 0 : (scaleM ? Math.max(1, (int) Math.floor(l / targetCellSize)) : m);
+            NeighborFinder finder = bruteForce ? new BruteForceMethod() : new CellIndexMethod(mn);
 
             List<Particle> particles;
             try {
@@ -121,23 +139,31 @@ public final class NSweepBenchmark {
 
             BenchmarkRunner.Result result;
             try {
-                result = BenchmarkRunner.timeSearch(space, particles, rc, mn, reps);
+                result = BenchmarkRunner.timeSearch(space, particles, rc, finder, reps);
             } catch (IllegalArgumentException e) {
                 System.out.printf("N=%d, L=%.4f: M=%d ya no es válido para este L - se omite (%s)%n",
                     n, l, mn, e.getMessage());
                 continue;
             }
 
-            csv.append(n).append(',').append(mn).append(',').append(l).append(',').append(l / mn).append(',')
+            double cellSize = bruteForce ? 0.0 : l / mn;
+            csv.append(n).append(',').append(mn).append(',').append(l).append(',').append(cellSize).append(',')
                .append(actualDensity).append(',')
                .append(result.meanMs).append(',').append(result.stdDevMs).append(',').append(reps)
                .append('\n');
             System.out.printf("N=%5d  L=%8.4f  M=%3d  celda=%.4f  density=%.4f  mean=%.4f ms  std=%.4f ms%n",
-                n, l, mn, l / mn, actualDensity, result.meanMs, result.stdDevMs);
+                n, l, mn, cellSize, actualDensity, result.meanMs, result.stdDevMs);
         }
 
         writeFile(outCsv, csv.toString());
         System.out.println("Escrito " + outCsv);
+    }
+
+    private static String defaultOutCsv(boolean bruteForce, boolean fixedDensity) {
+        if (bruteForce) {
+            return "output/bench_n_bruteforce.csv";
+        }
+        return fixedDensity ? "output/bench_n_fixedDensity.csv" : "output/bench_n_fixedL.csv";
     }
 
     private static List<Particle> generate(Space space, int n, double rMin, double rMax, long seed) {
